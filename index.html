@@ -1,0 +1,180 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nono Store - متجر ملابس أطفال</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui} body{margin:0;background:#fff7f9}
+header{background:#ff2e7e;color:#fff;padding:16px;display:flex;justify-content:space-between;position:sticky;top:0;z-index:10}
+header b{font-size:22px} .btn{background:#ff2e7e;color:#fff;border:0;padding:10px 16px;border-radius:10px;cursor:pointer}
+.card{background:#fff;border-radius:16px;padding:12px;box-shadow:0 4px 12px #0001}
+input,select,textarea{width:100%;padding:10px;margin:6px 0;border:1px solid #ddd;border-radius:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;padding:16px}
+.section{max-width:900px;margin:16px auto;background:#fff;padding:16px;border-radius:16px}
+table{width:100%;border-collapse:collapse} td,th{border-bottom:1px solid #eee;padding:8px;text-align:right}
+.stars{font-size:28px;cursor:pointer;text-align:center}
+.stars span{color:#ccc} .stars span.active{color:#ffc107}
+</style>
+</head>
+<body>
+<header><b>💖 Nono Store - ملابس أطفال</b><button onclick="showCart()" style="background:#fff;color:#ff2e7e;border:0;padding:8px 14px;border-radius:20px;font-weight:700">🛒 السلة (<span id="count">0</span>)</button></header>
+
+<div style="text-align:center;padding:20px"><h1 style="color:#ff2e7e;margin:5px">متجر نونو</h1><p>ملابس أطفال - جودة وحب 💕</p>
+<input id="search" placeholder="🔍 ابحثي عن منتج..." oninput="filterProducts()" style="max-width:400px">
+<select id="filterCat" onchange="filterProducts()" style="max-width:200px"><option value="">كل الفئات</option><option>أولاد</option><option>بنات</option><option>مواليد</option></select>
+</div>
+
+<h2 style="text-align:center">🛍️ المنتجات</h2>
+<div id="products-list" class="grid"><p>جاري التحميل...</p></div>
+
+<div class="section" id="cartSection" style="display:none">
+<h2>🛒 السلة</h2>
+<div id="cart-items"></div>
+<p>كود خصم: <input id="coupon" placeholder="مثال: NONO10" style="width:150px"> <button class="btn" onclick="applyCoupon()">تطبيق</button></p>
+
+<!-- ===== طريقة التوصيل - بدون محل ===== -->
+<h3>🚚 طريقة التوصيل</h3>
+<select id="deliveryMethod" onchange="updateCart()">
+<option value="home">توصيل للبيت داخل القضارف - 5000 جنيه</option>
+<option value="souq">توصيل للسوق - 3000 جنيه</option>
+</select>
+
+<h3>💳 طريقة الدفع</h3>
+<select id="paymentMethod">
+<option>كاش عند الاستلام</option>
+<option>بنكك - تحويل بنكي</option>
+<option>فوري - تحويل</option>
+</select>
+
+<div id="cart-total" style="background:#fff7f9;padding:12px;border-radius:10px"></div>
+<h3>بيانات العميل للفاتورة</h3>
+<input id="custName" placeholder="اسم العميل">
+<input id="custPhone" placeholder="تلفون العميل">
+<input id="custAddress" placeholder="لو للبيت: الحي / الشارع - لو للسوق: اسم السوق">
+<button class="btn" style="width:100%;background:#25D366" onclick="checkout()">إتمام الطلب + إصدار فاتورة 🧾 </button>
+</div>
+
+<div class="section">
+<h2>⚙️ لوحة تحكم نونو - إدارة المنتجات والمخزون</h2>
+<input id="pName" placeholder="اسم المنتج *">
+<textarea id="pDesc" placeholder="وصف المنتج"></textarea>
+<input id="pPrice" type="number" placeholder="السعر *">
+<input id="pImg" placeholder="رابط صورة المنتج">
+<select id="pCategory"><option>أولاد</option><option>بنات</option><option>مواليد</option></select>
+<input id="pStock" type="number" placeholder="الكمية في المخزون *">
+<input id="pDiscount" type="number" placeholder="الخصم % - مثال 10">
+<button class="btn" style="width:100%" onclick="addProduct()">نشر المنتج ✅</button>
+<h3>📦 المخزون الحالي</h3>
+<div id="stock-list"></div>
+<h3>🧾 آخر الطلبات والفواتير</h3>
+<div id="orders-list"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const firebaseConfig = { apiKey:"AIzaSyApgL5PcF2W-IgrsFrtwBQEgF41Nh7NII", authDomain:"nono-store-710b1.firebaseapp.com", projectId:"nono-store-710b1", storageBucket:"nono-store-710b1.firebasestorage.app", messagingSenderId:"312728006133", appId:"1:312728006133:web:90bd14ffe4bd7cb4a84bc" };
+const app = initializeApp(firebaseConfig); const db = getFirestore(app);
+let allProducts = []; let cart = []; let discountRate = 0;
+
+// ===== أسعار التوصيل =====
+const DELIVERY_HOME = 10000;
+const DELIVERY_SOUQ = 8000;
+function getDeliveryFee(){
+  return document.getElementById('deliveryMethod').value === 'souq' ? DELIVERY_SOUQ : DELIVERY_HOME;
+}
+function getDeliveryText(){
+  return document.getElementById('deliveryMethod').value === 'souq' ? 'توصيل للسوق - 3000 جنيه' : 'توصيل للبيت - 5000 جنيه';
+}
+
+window.addProduct = async ()=>{
+  const name=document.getElementById('pName').value, price=Number(document.getElementById('pPrice').value), img=document.getElementById('pImg').value, desc=document.getElementById('pDesc').value, category=document.getElementById('pCategory').value, stock=Number(document.getElementById('pStock').value||0), discount=Number(document.getElementById('pDiscount').value||0);
+  if(!name||!price) return alert('اكتبي الاسم والسعر');
+  const sku="NONO-"+Date.now();
+  await addDoc(collection(db,"products"),{name,price,img:img||'https://via.placeholder.com/300',desc,category,stock,sku,discount,status:stock>0?"متوفر":"نفدت",created:Date.now()});
+  alert('تمت الإضافة ✅ SKU: '+sku);
+};
+onSnapshot(collection(db,"products"), snap=>{
+  allProducts=[]; snap.forEach(d=>allProducts.push({id:d.id,...d.data()})); renderProducts(); renderStock();
+});
+function renderProducts(){
+  const box=document.getElementById('products-list'); const q=(document.getElementById('search').value||'').toLowerCase(); const cat=document.getElementById('filterCat').value;
+  const filtered=allProducts.filter(p=>(!q||p.name.toLowerCase().includes(q)) && (!cat||p.category===cat));
+  box.innerHTML=filtered.map(p=>{
+    const afterDisc = p.price - (p.price*(p.discount||0)/100);
+    return `<div class="card"><img src="${p.img}" style="width:100%;height:180px;object-fit:cover;border-radius:10px"><b>${p.name}</b><p style="font-size:13px;color:#666">${p.desc||''}</p><p>الفئة: ${p.category} | SKU: ${p.sku}</p><p>${p.discount?`<s>${p.price}</s> <b style="color:#ff2e7e">${afterDisc} جنيه - خصم ${p.discount}%</b>`:`<b style="color:#ff2e7e">${p.price} جنيه</b>`}</p><p>${p.stock<=0?'<b style="color:red">نفدت الكمية</b>':`المخزون: ${p.stock}`}</p><button class="btn" ${p.stock<=0?'disabled':''} onclick='addToCart("${p.id}")'>أضف للسلة 🛒</button></div>`;
+  }).join('') || '<p>ما في منتجات</p>';
+}
+window.filterProducts=renderProducts;
+function renderStock(){
+  document.getElementById('stock-list').innerHTML = `<table><tr><th>المنتج</th><th>المخزون</th><th>الحالة</th><th>حذف</th></tr>${allProducts.map(p=>`<tr><td>${p.name}</td><td>${p.stock}</td><td>${p.stock<=0?'🔴 نفدت':p.stock<5?'🟡 قرب يخلص':'🟢 متوفر'}</td><td><button onclick="delProduct('${p.id}')">🗑️</button></td></tr>`).join('')}</table>`;
+}
+window.delProduct=async(id)=>{ if(confirm('تحذفي المنتج؟')) await deleteDoc(doc(db,"products",id)); };
+window.addToCart=(id)=>{ const p=allProducts.find(x=>x.id===id); const ex=cart.find(c=>c.id===id); if(ex) ex.qty++; else cart.push({...p,qty:1}); updateCart(); alert('اتضاف ✅'); };
+window.showCart=()=>{ document.getElementById('cartSection').style.display='block'; window.scrollTo(0,document.getElementById('cartSection').offsetTop); };
+window.updateQty=(i,d)=>{ cart[i].qty+=d; if(cart[i].qty<=0) cart.splice(i,1); updateCart(); };
+function updateCart(){
+  document.getElementById('count').innerText=cart.reduce((s,c)=>s+c.qty,0);
+  document.getElementById('cart-items').innerHTML=cart.map((c,i)=>`<p>${c.name} - ${c.price} × ${c.qty} = ${c.price*c.qty} <button onclick="updateQty(${i},1)">+</button> <button onclick="updateQty(${i},-1)">-</button></p>`).join('');
+  const sub=cart.reduce((s,c)=>s+c.price*c.qty,0); const disc=sub*discountRate; const shipping=getDeliveryFee(); const total=sub+shipping-disc;
+  document.getElementById('cart-total').innerHTML=`مجموع المنتجات: ${sub} جنيه<br>🚚 التوصيل: ${shipping} جنيه (${getDeliveryText()})<br>الخصم: -${disc} جنيه<br><b>الإجمالي النهائي: ${total} جنيه</b><br><small>المعادلة: مجموع + توصيل - خصم</small>`;
+}
+window.applyCoupon=()=>{ const v=document.getElementById('coupon').value; if(v==='NONO10'){discountRate=0.10; alert('خصم 10% اتطبق ✅');} else {discountRate=0; alert('الكود غلط');} updateCart(); };
+
+onSnapshot(collection(db,"orders"), snap=>{
+  document.getElementById('orders-list').innerHTML=[...snap.docs].reverse().map(d=>{ 
+    const o=d.data(); 
+    const isDelivered = o.shippingStatus==='تم الاستلام ✅';
+    const ratingHtml = o.rating ? `<p>⭐ التقييم: ${'★'.repeat(o.rating)} (${o.rating}/5) - ${o.review||''}</p>` : '';
+    const rateBox = isDelivered && !o.rating ? `
+      <div style="background:#fff7f9;padding:10px;border-radius:10px;margin-top:8px">
+        <p><b>⭐ قيمي المنتج بعد الاستلام:</b></p>
+        <div class="stars" id="stars-${d.id}">
+          <span onclick="setStars('${d.id}',1)">★</span><span onclick="setStars('${d.id}',2)">★</span><span onclick="setStars('${d.id}',3)">★</span><span onclick="setStars('${d.id}',4)">★</span><span onclick="setStars('${d.id}',5)">★</span>
+        </div>
+        <textarea id="review-${d.id}" placeholder="رايك في المنتج شنو؟"></textarea>
+        <button class="btn" onclick="submitRating('${d.id}')">إرسال التقييم</button>
+      </div>` : '';
+    return `<div style="border:1px solid #eee;padding:10px;margin:6px;border-radius:10px">
+      <b>فاتورة ${o.invoiceNo}</b> - ${o.customer} - ${o.total} جنيه<br>
+      🚚 ${o.deliveryMethod||''} | 💳 ${o.paymentMethod||''}<br>
+      📍 ${o.address||''}<br>
+      الحالة: ${o.shippingStatus||'تجهيز'}
+      ${ratingHtml}
+      <button onclick="updateStatus('${d.id}')">التالي: تغليف / تسليم</button>
+      <button onclick="markDelivered('${d.id}')" style="background:#25D366;border:0;color:#fff;padding:8px 12px;border-radius:10px;margin-right:5px">✅ تم الاستلام</button>
+      ${rateBox}
+    </div>`}).join('') || 'لسه ما في طلبات';
+});
+window.updateStatus=async(id)=>{ await updateDoc(doc(db,"orders",id),{shippingStatus:"تم التغليف - جاهز للتسليم"}); };
+window.markDelivered=async(id)=>{ await updateDoc(doc(db,"orders",id),{shippingStatus:"تم الاستلام ✅"}); };
+
+let tempRating = {};
+window.setStars=(orderId, val)=>{
+  tempRating[orderId]=val;
+  document.querySelectorAll(`#stars-${orderId} span`).forEach((s,i)=>{
+    s.classList.toggle('active', i < val);
+  });
+};
+window.submitRating=async(orderId)=>{
+  const rating = tempRating[orderId] || 5;
+  const review = document.getElementById('review-'+orderId).value || '';
+  await updateDoc(doc(db,"orders",orderId),{rating, review});
+  alert('شكرا للتقييم ⭐ '+rating+'/5');
+};
+
+window.checkout=async()=>{
+  if(!cart.length) return alert('السلة فاضية');
+  const customer=document.getElementById('custName').value||'عميل'; const phone=document.getElementById('custPhone').value; const address=document.getElementById('custAddress').value;
+  const paymentMethod=document.getElementById('paymentMethod').value;
+  const deliveryMethod=getDeliveryText(); const deliveryFee=getDeliveryFee();
+  const sub=cart.reduce((s,c)=>s+c.price*c.qty,0); const total=sub+deliveryFee-(sub*discountRate); const invoiceNo="INV-"+Date.now();
+  await addDoc(collection(db,"orders"),{invoiceNo,customer,phone,address,items:cart,subtotal:sub,shipping:deliveryFee,deliveryMethod,paymentMethod,discount:sub*discountRate,total,shippingStatus:"تجهيز",rating:null,review:"",date:new Date().toLocaleString()});
+  for(let c of cart){ await updateDoc(doc(db,"products",c.id),{stock:c.stock-c.qty}); }
+  let msg=`🧾 فاتورة ${invoiceNo}%0Aالعميل: ${customer}%0Aالعنوان: ${address}%0A🚚 ${deliveryMethod}%0A💳 ${paymentMethod}%0A`+cart.map(c=>`- ${c.name} × ${c.qty} = ${c.price*c.qty}`).join('%0A')+`%0Aالإجمالي: ${total} جنيه`;
+  window;
+  alert('تم الطلب ✅ رقم الفاتورة: '+invoiceNo); cart=[]; updateCart();
+};
+</script>
+</body>
+</html>
